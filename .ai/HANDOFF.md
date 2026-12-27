@@ -1,5 +1,18 @@
 # Latest handoff
 
+## 27 December 2026 — Add zero-dependency Excel (`.xlsx`) export
+
+Added native styled `.xlsx` export in `src/excelExport.js` (zero external dependencies; `npm` registry TLS is blocked in this environment, so a minimal OOXML ZIP writer builds valid Excel workbooks offline with ~6.8 kB gzipped overhead). Features two sheets:
+- **`Tasks`**: UI-matching headers (`Task #`, `Project`, `Product`, `Task Title`, `Details`, `Assignee`, `Priority`, `Criticality`, `Weight`, `Status`, `Start Date`, `Due Date`, `Completed Date`, `Planned Days`, `Actual Days`, `Blocked Days`, `Overdue`, `Depends On`, `Blocked Reason`, `Full Task ID`), frozen header row, AutoFilter, auto-fitted column widths, zebra striping, status/criticality/overdue colors, `inlineStr` cells (formula-injection safe), and a `TOTAL` row with live `COUNTA`, `SUM`, and `COUNTIF` formulas.
+- **`Summary`**: scope/filter/date header plus Status Breakdown (live `COUNTIF` formulas), By Assignee, and By Project / Product tables.
+
+Wired into `src/App.tsx` in three places:
+1. Main filter bar (`Export Excel` button beside `Clear` — exports `filteredTasks` with smart filename/scope label).
+2. Gantt **By Assignee** header rows (per-assignee `FileSpreadsheet` icon button).
+3. Team Workload member cards (per-member `FileSpreadsheet` icon button).
+
+Added `src/excelExport.test.js` (registered in `scripts/check-focused.mjs`). Verified locally: `npm.cmd run check:focused` (all 6 suites), `npm.cmd run build`, and .NET `ZipFile` + `[xml]` validation of all 7 OOXML entries inside a generated `.xlsx` file passed. Publishing Frontend / GitHub Pages to Hardware (`hardware-workspace/hardware-workspace.github.io`).
+
 ## 27 December 2026 — Show Project & Product badges on Gantt By Assignee task rows
 
 Updated `GanttView` (`renderTaskRow`) in `src/App.tsx` so that when `ganttGroupBy === 'assignee'`, each task row shows its related **Project** (indigo badge, from `productLines`) and **Product** (teal badge, from `projects`) separated by `/` right above the task title, with proper ellipsis truncation (`block truncate`) and full names in both the row label and timeline bar hover tooltips. Increased base `rowHeight` only in `assignee` mode (`84 * rowZoom` vs `68 * rowZoom`) and changed the details clamp to `line-clamp-1` in `assignee` mode (`py-1.5`) so rows stay cleanly aligned without clipping; SVG dependency wire coordinates continue to derive from `rowHeight`. Verified locally: `npm.cmd run check:focused` (all 5 suites) and `npm.cmd run build` passed. Publishing together with the 21 December 2026 resilience hardening changes to Hardware (`hardware-workspace/hardware-workspace.github.io`, Frontend / GitHub Pages).

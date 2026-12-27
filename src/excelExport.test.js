@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import {
+  buildExcelExportData,
+  buildExcelExportFilename,
+  buildExcelWorkbookBytes,
+  sanitizeExcelFilenamePart,
+} from './excelExport.js';
+
+assert.equal(sanitizeExcelFilenamePart('Hazem Ahmed'), 'hazem-ahmed');
+assert.equal(sanitizeExcelFilenamePart('All Tasks / 2026'), 'all-tasks-2026');
+assert.equal(sanitizeExcelFilenamePart('   '), 'all');
+
+assert.equal(
+  buildExcelExportFilename({ scopeLabel: 'Hazem Ahmed', todayIso: '2026-12-27' }),
+  'hardware_tasks_hazem-ahmed_2026-12-27.xlsx'
+);
+
+const data = buildExcelExportData({
+  tasks: [
+    {
+      id: 'task-alpha-7719',
+      project_id: 'prod-1',
+      title: 'SVN and EL update',
+      details: 'Update schematic & layout files',
+      assignee_id: 'u1',
+      priority: 2,
+      criticality: 'high',
+      weight: 1,
+      status: 'done',
+      start_date: '2026-12-15',
+      due_date: '2026-12-15',
+      completed_at: '2026-12-18T10:30:00Z',
+      planned_days: 1,
+      actual_days: 4,
+      blocked_days: 0,
+      depends_on_ids: ['task-beta-2708'],
+    },
+    {
+      id: 'task-beta-2708',
+      project_id: 'prod-2',
+      title: 'SVN and EL update',
+      assignee_id: 'u1',
+      priority: 3,
+      criticality: 'medium',
+      weight: 1,
+      status: 'blocked',
+      start_date: '2026-12-10',
+      due_date: '2026-12-11',
+      planned_days: 1,
+      actual_days: 0,
+      blocked_days: 2,
+      blocked_reason: 'Waiting for BOM signoff',
+    },
+  ],
+  productLineMap: {
+    pl1: { id: 'pl1', name: 'Project Alpha' },
+    pl2: { id: 'pl2', name: 'Project Beta' },
+  },
+  projectMap: {
+    'prod-1': { id: 'prod-1', product_line_id: 'pl1', name: 'Board Rev A' },
+    'prod-2': { id: 'prod-2', product_line_id: 'pl2', name: 'Board Rev B' },
+  },
+  userMap: {
+    u1: { id: 'u1', name: 'Hazem Ahmed' },
+  },
+  taskMap: {
+    'task-beta-2708': { id: 'task-beta-2708', title: 'SVN and EL update' },
+  },
+  itemNumber: (id) => String(id).slice(-4),
+  isTaskOverdue: (task) => task.id === 'task-beta-2708',
+  statusMeta: {
+    done: { label: 'Done' },
+    blocked: { label: 'Blocked' },
+  },
+  criticalityMeta: {
+    high: { label: 'High' },
+    medium: { label: 'Medium' },
+  },
+});
+
+assert.equal(data.rows.length, 2);
+assert.equal(data.rows[0].project, 'Project Alpha');
+assert.equal(data.rows[0].product, 'Board Rev A');
+assert.equal(data.rows[0].completedDate, '2026-12-18');
+assert.equal(data.rows[0].dependsOn, 'SVN and EL update (#2708)');
+assert.equal(data.rows[0].taskNumber, '7719');
+assert.equal(data.rows[1].project, 'Project Beta');
+assert.equal(data.rows[1].overdue, 'YES');
+assert.equal(data.overdueCount, 1);
+assert.equal(data.statusCounts.done, 1);
+assert.equal(data.statusCounts.blocked, 1);
+assert.equal(data.assigneeSummary.length, 1);
+assert.equal(data.assigneeSummary[0].plannedDays, 2);
+assert.equal(data.assigneeSummary[0].actualDays, 4);
+assert.equal(data.projectSummary.length, 2);
+
+const workbook = buildExcelWorkbookBytes({
+  tasks: [
+    {
+      id: 'task-alpha-7719',
+      project_id: 'prod-1',
+      title: 'SVN & EL update <rev 2>',
+      details: '=1+1 should stay literal text',
+      assignee_id: 'u1',
+      priority: 2,
+      criticality: 'high',
+      weight: 1,
+      status: 'done',
+      start_date: '2026-12-15',
+      due_date: '2026-12-15',
+      completed_at: '2026-12-18T10:30:00Z',
+      planned_days: 1,
+      actual_days: 4,
+      blocked_days: 0,
+    },
+  ],
+  productLineMap: { pl1: { id: 'pl1', name: 'Project Alpha' } },
+  projectMap: { 'prod-1': { id: 'prod-1', product_line_id: 'pl1', name: 'Board Rev A' } },
+  userMap: { u1: { id: 'u1', name: 'Hazem Ahmed' } },
+  taskMap: {},
+  itemNumber: (id) => String(id).slice(-4),
+  isTaskOverdue: () => false,
+  statusMeta: { done: { label: 'Done' }, backlog: { label: 'Backlog' }, in_progress: { label: 'In Progress' }, blocked: { label: 'Blocked' } },
+  criticalityMeta: { high: { label: 'High' } },
+  scopeLabel: 'Hazem Ahmed',
+  filterSummary: 'Assignee: Hazem Ahmed',
+  todayIso: '2026-12-27',
+});
+
+assert.equal(workbook.filename, 'hardware_tasks_hazem-ahmed_2026-12-27.xlsx');
+assert.equal(workbook.count, 1);
+assert.equal(workbook.bytes[0], 0x50); // P
+assert.equal(workbook.bytes[1], 0x4b); // K
+assert.equal(workbook.bytes[2], 0x03);
+assert.equal(workbook.bytes[3], 0x04);
+const rawText = new TextDecoder().decode(workbook.bytes);
+assert.ok(rawText.includes('[Content_Types].xml'));
+assert.ok(rawText.includes('xl/worksheets/sheet1.xml'));
+assert.ok(rawText.includes('xl/worksheets/sheet2.xml'));
+assert.ok(rawText.includes('xl/styles.xml'));
+assert.ok(rawText.includes('SVN &amp; EL update &lt;rev 2&gt;'));
+assert.ok(rawText.includes('<t>=1+1 should stay literal text</t>'));
+assert.ok(rawText.includes('<f>SUM(N2:N2)</f>'));
+assert.ok(rawText.includes('COUNTIF(Tasks!J2:J2,&quot;Done&quot;)'));
+
+console.log('Excel export data, filename, and OOXML workbook checks passed');

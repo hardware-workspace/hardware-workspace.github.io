@@ -10,6 +10,7 @@ import { realAccount } from './taskEmails';
 import { supabase } from './supabaseClient';
 import { withTimeout } from './requestTimeout.js';
 import { escapeCsvCell } from './security';
+import { exportTasksToExcel } from './excelExport';
 import { addTaskDays, snapToTaskWorkingDay, taskDaysBetween, taskHoursOnDate, STANDARD_DAY_HOURS } from './taskSchedule';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
@@ -2108,6 +2109,71 @@ export default function App({ account, onSignOut }) {
     setNotifications((prev) => [...dispatched.created, ...prev]);
   };
 
+  const [exportingExcel, setExportingExcel] = useState(false);
+
+  const handleExportExcel = async (targetTasks = filteredTasks, options: { scopeLabel?: string; filterSummary?: string } = {}) => {
+    if (exportingExcel) return;
+    if (!targetTasks.length) {
+      pushToast('info', 'Nothing to Export', 'No tasks match the current selection.');
+      return;
+    }
+
+    let scopeLabel = options.scopeLabel;
+    if (!scopeLabel) {
+      if (myTasksOnly) scopeLabel = currentUser?.name || 'My Tasks';
+      else if (selectedAssignees.length === 1) {
+        scopeLabel = selectedAssignees[0] === 'unassigned'
+          ? 'Unassigned'
+          : userMap[selectedAssignees[0]]?.name || 'Assignee';
+      } else if (selectedProductLines.length === 1) {
+        scopeLabel = productLineMap[selectedProductLines[0]]?.name || 'Project';
+      } else if (selectedProjects.length === 1) {
+        scopeLabel = projectMap[selectedProjects[0]]?.name || 'Product';
+      } else {
+        scopeLabel = 'All Tasks';
+      }
+    }
+
+    const filterParts = [];
+    if (myTasksOnly) filterParts.push(`Assignee: ${currentUser?.name || 'My Tasks'}`);
+    else if (selectedAssignees.length === 1) {
+      filterParts.push(`Assignee: ${selectedAssignees[0] === 'unassigned' ? 'Unassigned' : userMap[selectedAssignees[0]]?.name || selectedAssignees[0]}`);
+    }
+    if (selectedProductLines.length === 1) filterParts.push(`Project: ${productLineMap[selectedProductLines[0]]?.name || selectedProductLines[0]}`);
+    if (selectedProjects.length === 1) filterParts.push(`Product: ${projectMap[selectedProjects[0]]?.name || selectedProjects[0]}`);
+    if (selectedStatuses.length === 1) filterParts.push(`Status: ${STATUS_META[selectedStatuses[0]]?.label || selectedStatuses[0]}`);
+    if (selectedPriorities.length === 1) filterParts.push(`Priority: P${selectedPriorities[0]}`);
+    if (selectedCriticalities.length === 1) filterParts.push(`Criticality: ${CRITICALITY_META[selectedCriticalities[0]]?.label || selectedCriticalities[0]}`);
+    if (overdueOnly) filterParts.push('Overdue only');
+    if (searchQuery.trim()) filterParts.push(`Search: "${searchQuery.trim()}"`);
+
+    const filterSummary = options.filterSummary || (filterParts.length ? filterParts.join(' · ') : 'All visible tasks');
+
+    setExportingExcel(true);
+    try {
+      const result = await exportTasksToExcel({
+        tasks: targetTasks,
+        productLineMap,
+        projectMap,
+        userMap,
+        taskMap,
+        getPrerequisiteIds,
+        isTaskOverdue,
+        itemNumber,
+        statusMeta: STATUS_META,
+        criticalityMeta: CRITICALITY_META,
+        scopeLabel,
+        filterSummary,
+        todayIso: getTodayCairo(),
+      });
+      pushToast('success', 'Excel Exported', `Saved ${result.count} task${result.count === 1 ? '' : 's'} to ${result.filename}.`);
+    } catch (error) {
+      pushToast('error', 'Excel Export Failed', error instanceof Error ? error.message : 'Could not create the Excel file.');
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   const handleExportCSV = () => {
     const headers = [
       'Task ID',
@@ -2554,6 +2620,16 @@ export default function App({ account, onSignOut }) {
 
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
+                  disabled={exportingExcel}
+                  onClick={() => void handleExportExcel()}
+                  title="Export the currently filtered tasks to a formatted Excel (.xlsx) workbook"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 border border-emerald-700 shadow-2xs transition-colors"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{exportingExcel ? 'Exporting…' : 'Export Excel'}</span>
+                </button>
+                <button
                   onClick={clearAllFilters}
                   className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 border border-stone-200/80 dark:border-slate-700 shadow-2xs transition-colors"
                 >
@@ -2628,6 +2704,7 @@ export default function App({ account, onSignOut }) {
                   y: Math.max(0, Math.min(event.clientY, window.innerHeight - 90)) });
               } : null}
               onUpdateTask={updateTask}
+              onExportTasksExcel={handleExportExcel}
               onRequestSplitTask={(task) => { if (currentUser.role === 'manager') setSplitTaskModalTarget(task); }}
               pushToast={pushToast}
             />
@@ -2687,6 +2764,12 @@ export default function App({ account, onSignOut }) {
               <TeamWorkloadView
                 users={users}
                 tasks={tasks}
+                onExportMember={(member, memberTasks) =>
+                  void handleExportExcel(memberTasks, {
+                    scopeLabel: member.name,
+                    filterSummary: `Assignee: ${member.name} (all tasks)`,
+                  })
+                }
                 onSelectMember={(userId) => {
                   clearAllFilters();
                   setSelectedAssignees([userId]);
@@ -3455,6 +3538,7 @@ function GanttView({
   onReorderGroup,
   onGroupMenu,
   onUpdateTask,
+  onExportTasksExcel,
   onRequestSplitTask,
   pushToast,
 }) {
@@ -5083,7 +5167,26 @@ function GanttView({
                             </span>
                             <span className="truncate">{group.name}</span>
                           </div>
-                          {renderGroupEnd(group.endDate || null, group.tasks.length)}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {onExportTasksExcel && group.tasks.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void onExportTasksExcel(group.tasks, {
+                                    scopeLabel: group.name,
+                                    filterSummary: `Assignee: ${group.name} (Gantt visible tasks)`,
+                                  });
+                                }}
+                                title={`Export ${group.name}'s tasks to Excel (.xlsx)`}
+                                aria-label={`Export ${group.name} tasks to Excel`}
+                                className="inline-flex items-center justify-center rounded p-1 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 transition-colors"
+                              >
+                                <FileSpreadsheet className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {renderGroupEnd(group.endDate || null, group.tasks.length)}
+                          </div>
                         </div>
                         <div className="relative h-full shrink-0" style={{ width: totalDays * dayWidth }}>
                           {renderGroupSchedule(group.tasks)}
@@ -6287,7 +6390,7 @@ function KanbanView({
 // ============================================================================
 // 4. TEAM / WORKLOAD PAGE (Shows Daily Capacity 10 Weight & Planned/Actual Days)
 // ============================================================================
-function TeamWorkloadView({ users, tasks, onSelectMember }) {
+function TeamWorkloadView({ users, tasks, onSelectMember, onExportMember }) {
   const todayCairo = useTodayCairo();
   const activeMembers = users.filter((u) => u.is_active);
 
@@ -6350,15 +6453,31 @@ function TeamWorkloadView({ users, tasks, onSelectMember }) {
                     <p className="text-xs text-slate-500 capitalize">{member.role} · {member.email}</p>
                   </div>
                 </div>
-                <span
-                  className={`text-xs font-extrabold px-2.5 py-1 rounded-full ${
-                    todayWeight > DAILY_PERSON_MAX_WEIGHT
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
-                  }`}
-                >
-                  Today: {todayWeight}/10 W
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onExportMember && memberTasks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onExportMember(member, memberTasks);
+                      }}
+                      title={`Export ${member.name}'s tasks to Excel (.xlsx)`}
+                      aria-label={`Export ${member.name} tasks to Excel`}
+                      className="inline-flex items-center justify-center rounded-full p-1.5 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-600 hover:text-white transition-colors"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <span
+                    className={`text-xs font-extrabold px-2.5 py-1 rounded-full ${
+                      todayWeight > DAILY_PERSON_MAX_WEIGHT
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
+                    }`}
+                  >
+                    Today: {todayWeight}/10 W
+                  </span>
+                </div>
               </div>
 
               <div className="grid grid-cols-4 gap-2 text-center">
