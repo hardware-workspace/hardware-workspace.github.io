@@ -10,7 +10,7 @@ import { realAccount } from './taskEmails';
 import { supabase } from './supabaseClient';
 import { withTimeout } from './requestTimeout.js';
 import { escapeCsvCell } from './security';
-import { exportTasksToExcel } from './excelExport';
+import { exportTasksToExcel, filterTasksForExcelExport } from './excelExport';
 import { addTaskDays, snapToTaskWorkingDay, taskDaysBetween, taskHoursOnDate, STANDARD_DAY_HOURS } from './taskSchedule';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
@@ -2110,6 +2110,33 @@ export default function App({ account, onSignOut }) {
   };
 
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [excelExportModal, setExcelExportModal] = useState<{
+    open: boolean;
+    projectIds: string[];
+    productIds: string[];
+    assigneeIds: string[];
+    includeDone: boolean;
+  } | null>(null);
+
+  const openExcelExportModal = (overrides: {
+    projectIds?: string[];
+    productIds?: string[];
+    assigneeIds?: string[];
+    includeDone?: boolean;
+  } = {}) => {
+    const defaultAssignees = overrides.assigneeIds ?? (
+      myTasksOnly ? [currentUser.id] : [...selectedAssignees]
+    );
+    const defaultProjects = overrides.projectIds ?? [...selectedProductLines];
+    const defaultProducts = overrides.productIds ?? [...selectedProjects];
+    setExcelExportModal({
+      open: true,
+      projectIds: defaultProjects,
+      productIds: defaultProducts,
+      assigneeIds: defaultAssignees,
+      includeDone: overrides.includeDone ?? true,
+    });
+  };
 
   const handleExportExcel = async (targetTasks = filteredTasks, options: { scopeLabel?: string; filterSummary?: string } = {}) => {
     if (exportingExcel) return;
@@ -2622,8 +2649,8 @@ export default function App({ account, onSignOut }) {
                 <button
                   type="button"
                   disabled={exportingExcel}
-                  onClick={() => void handleExportExcel()}
-                  title="Export the currently filtered tasks to a formatted Excel (.xlsx) workbook"
+                  onClick={() => openExcelExportModal()}
+                  title="Choose Project, Product, and Assignee filters and export to Excel (.xlsx)"
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 border border-emerald-700 shadow-2xs transition-colors"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -2704,7 +2731,7 @@ export default function App({ account, onSignOut }) {
                   y: Math.max(0, Math.min(event.clientY, window.innerHeight - 90)) });
               } : null}
               onUpdateTask={updateTask}
-              onExportTasksExcel={handleExportExcel}
+              onExportTasksExcel={(assigneeId) => openExcelExportModal({ assigneeIds: [assigneeId] })}
               onRequestSplitTask={(task) => { if (currentUser.role === 'manager') setSplitTaskModalTarget(task); }}
               pushToast={pushToast}
             />
@@ -2764,11 +2791,8 @@ export default function App({ account, onSignOut }) {
               <TeamWorkloadView
                 users={users}
                 tasks={tasks}
-                onExportMember={(member, memberTasks) =>
-                  void handleExportExcel(memberTasks, {
-                    scopeLabel: member.name,
-                    filterSummary: `Assignee: ${member.name} (all tasks)`,
-                  })
+                onExportMember={(member) =>
+                  openExcelExportModal({ assigneeIds: [member.id] })
                 }
                 onSelectMember={(userId) => {
                   clearAllFilters();
@@ -2890,6 +2914,26 @@ export default function App({ account, onSignOut }) {
             <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingProduct(null)} className="rounded-lg border px-3 py-2">Cancel</button><button type="submit" className="rounded-lg bg-indigo-600 px-3 py-2 text-white">Save product</button></div>
           </form>
         </div>}
+        {/* EXCEL EXPORT FILTER MODAL */}
+        {excelExportModal?.open && (
+          <ExcelExportModal
+            tasks={tasks}
+            productLines={productLines}
+            projects={projects}
+            users={users}
+            projectMap={projectMap}
+            productLineMap={productLineMap}
+            userMap={userMap}
+            initial={excelExportModal}
+            exporting={exportingExcel}
+            onClose={() => setExcelExportModal(null)}
+            onConfirm={async ({ matchingTasks, scopeLabel, filterSummary }) => {
+              await handleExportExcel(matchingTasks, { scopeLabel, filterSummary });
+              setExcelExportModal(null);
+            }}
+          />
+        )}
+
         {/* TASK SIDE PANEL (Fully Responsive Mobile Sheet Modal) */}
         {/* ==================================================================== */}
         {selectedTaskId && taskMap[selectedTaskId] && (
@@ -5173,10 +5217,7 @@ function GanttView({
                                 type="button"
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  void onExportTasksExcel(group.tasks, {
-                                    scopeLabel: group.name,
-                                    filterSummary: `Assignee: ${group.name} (Gantt visible tasks)`,
-                                  });
+                                  onExportTasksExcel(group.id === 'unassigned' ? 'unassigned' : group.id);
                                 }}
                                 title={`Export ${group.name}'s tasks to Excel (.xlsx)`}
                                 aria-label={`Export ${group.name} tasks to Excel`}
@@ -7410,6 +7451,382 @@ function DryRunImportModal({ report, onClose, onConfirmImport }) {
           >
             Confirm Import (175 Tasks)
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ExcelExportModal({
+  tasks,
+  productLines,
+  projects,
+  users,
+  projectMap,
+  productLineMap,
+  userMap,
+  initial,
+  exporting,
+  onClose,
+  onConfirm,
+}) {
+  const [projectIds, setProjectIds] = useState<string[]>(initial.projectIds || []);
+  const [productIds, setProductIds] = useState<string[]>(initial.productIds || []);
+  const [assigneeIds, setAssigneeIds] = useState<string[]>(initial.assigneeIds || []);
+  const [includeDone, setIncludeDone] = useState<boolean>(initial.includeDone ?? true);
+  const [projectSearch, setProjectSearch] = useState('');
+  const [productSearch, setProductSearch] = useState('');
+  const [assigneeSearch, setAssigneeSearch] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !exporting) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [exporting, onClose]);
+
+  const activeProjects = useMemo(
+    () => productLines
+      .filter((pl) => !pl.archived)
+      .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0) || a.name.localeCompare(b.name)),
+    [productLines]
+  );
+
+  const visibleProducts = useMemo(
+    () => projects
+      .filter((p) => !p.archived && !productLineMap[p.product_line_id]?.archived)
+      .filter((p) => projectIds.length === 0 || projectIds.includes(p.product_line_id))
+      .sort((a, b) => {
+        const plA = productLineMap[a.product_line_id]?.name || '';
+        const plB = productLineMap[b.product_line_id]?.name || '';
+        return plA.localeCompare(plB) || a.name.localeCompare(b.name);
+      }),
+    [projects, projectIds, productLineMap]
+  );
+
+  // Drop selected products that no longer belong to the selected projects
+  useEffect(() => {
+    if (projectIds.length === 0) return;
+    setProductIds((prev) => prev.filter((id) => {
+      const prod = projectMap[id];
+      return prod && projectIds.includes(prod.product_line_id);
+    }));
+  }, [projectIds, projectMap]);
+
+  const assigneeOptions = useMemo(() => {
+    const list = users
+      .filter((u) => u.is_active)
+      .map((u) => ({ id: u.id, name: u.name, role: u.role }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    list.push({ id: 'unassigned', name: 'Unassigned', role: '' });
+    return list;
+  }, [users]);
+
+  const filteredProjectOpts = activeProjects.filter((pl) =>
+    pl.name.toLowerCase().includes(projectSearch.trim().toLowerCase())
+  );
+  const filteredProductOpts = visibleProducts.filter((p) => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return true;
+    const plName = productLineMap[p.product_line_id]?.name || '';
+    return p.name.toLowerCase().includes(q) || plName.toLowerCase().includes(q);
+  });
+  const filteredAssigneeOpts = assigneeOptions.filter((u) =>
+    u.name.toLowerCase().includes(assigneeSearch.trim().toLowerCase())
+  );
+
+  const matchingTasks = useMemo(
+    () => filterTasksForExcelExport(tasks, {
+      projectMap,
+      productLineMap,
+      projectIds,
+      productIds,
+      assigneeIds,
+      includeDone,
+    }),
+    [tasks, projectMap, productLineMap, projectIds, productIds, assigneeIds, includeDone]
+  );
+
+  const toggleId = (setter, id) => {
+    setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
+
+  const buildSummaryLabels = () => {
+    const projectNames = projectIds.map((id) => productLineMap[id]?.name || id);
+    const productNames = productIds.map((id) => projectMap[id]?.name || id);
+    const assigneeNames = assigneeIds.map((id) => (id === 'unassigned' ? 'Unassigned' : userMap[id]?.name || id));
+
+    let scopeLabel = 'All Tasks';
+    if (assigneeNames.length === 1 && projectNames.length === 0 && productNames.length === 0) {
+      scopeLabel = assigneeNames[0];
+    } else if (projectNames.length === 1 && productNames.length === 0 && assigneeNames.length === 0) {
+      scopeLabel = projectNames[0];
+    } else if (productNames.length === 1 && assigneeNames.length === 0) {
+      scopeLabel = productNames[0];
+    } else if (assigneeNames.length === 1 && (projectNames.length === 1 || productNames.length === 1)) {
+      scopeLabel = `${assigneeNames[0]}_${productNames[0] || projectNames[0]}`;
+    } else if (assigneeNames.length > 0 || projectNames.length > 0 || productNames.length > 0) {
+      scopeLabel = 'Filtered';
+    }
+
+    const parts = [];
+    if (projectNames.length > 0) parts.push(`Projects: ${projectNames.join(', ')}`);
+    if (productNames.length > 0) parts.push(`Products: ${productNames.join(', ')}`);
+    if (assigneeNames.length > 0) parts.push(`Assignees: ${assigneeNames.join(', ')}`);
+    if (!includeDone) parts.push('Excluding Done');
+
+    return {
+      scopeLabel,
+      filterSummary: parts.length ? parts.join(' · ') : 'All visible tasks',
+    };
+  };
+
+  const renderChecklistColumn = ({
+    title,
+    badgeClass,
+    selectedIds,
+    onClear,
+    search,
+    onSearch,
+    placeholder,
+    items,
+    emptyText,
+    renderItem,
+  }) => (
+    <div className="flex flex-col rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-800/50 overflow-hidden">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-stone-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${badgeClass}`}>
+            {title}
+          </span>
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            {selectedIds.length === 0 ? 'All' : `${selectedIds.length} selected`}
+          </span>
+        </div>
+        {selectedIds.length > 0 && (
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            All
+          </button>
+        )}
+      </div>
+      <div className="p-2 border-b border-stone-200/80 dark:border-slate-700/80">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          placeholder={placeholder}
+          className="w-full px-2.5 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+        />
+      </div>
+      <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+        {items.length === 0 ? (
+          <p className="text-[11px] text-slate-400 px-2 py-3 text-center">{emptyText}</p>
+        ) : (
+          items.map(renderItem)
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      onClick={() => { if (!exporting) onClose(); }}
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Export tasks to Excel"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="circuit-modal-header bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-stone-200 dark:border-slate-800"
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-stone-200 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+              <FileSpreadsheet className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">Export Tasks to Excel (.xlsx)</h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Leave any filter on <strong>All</strong> to include every item in that column.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={onClose}
+            aria-label="Close export dialog"
+            className="p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {renderChecklistColumn({
+              title: 'Project',
+              badgeClass: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300',
+              selectedIds: projectIds,
+              onClear: () => setProjectIds([]),
+              search: projectSearch,
+              onSearch: setProjectSearch,
+              placeholder: 'Filter projects...',
+              items: filteredProjectOpts,
+              emptyText: 'No matching projects.',
+              renderItem: (pl) => (
+                <label
+                  key={pl.id}
+                  className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                    projectIds.includes(pl.id)
+                      ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-200 font-semibold'
+                      : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={projectIds.includes(pl.id)}
+                    onChange={() => toggleId(setProjectIds, pl.id)}
+                    className="rounded border-stone-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span className="truncate">{pl.name}</span>
+                </label>
+              ),
+            })}
+
+            {renderChecklistColumn({
+              title: 'Product',
+              badgeClass: 'bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300',
+              selectedIds: productIds,
+              onClear: () => setProductIds([]),
+              search: productSearch,
+              onSearch: setProductSearch,
+              placeholder: 'Filter products...',
+              items: filteredProductOpts,
+              emptyText: 'No matching products.',
+              renderItem: (p) => {
+                const plName = productLineMap[p.product_line_id]?.name || '';
+                return (
+                  <label
+                    key={p.id}
+                    className={`flex items-start gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                      productIds.includes(p.id)
+                        ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200 font-semibold'
+                        : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={productIds.includes(p.id)}
+                      onChange={() => toggleId(setProductIds, p.id)}
+                      className="mt-0.5 rounded border-stone-300 text-teal-600 focus:ring-teal-500"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{p.name}</span>
+                      {projectIds.length === 0 && plName && (
+                        <span className="block truncate text-[10px] font-normal text-slate-400">{plName}</span>
+                      )}
+                    </span>
+                  </label>
+                );
+              },
+            })}
+
+            {renderChecklistColumn({
+              title: 'Assignee',
+              badgeClass: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300',
+              selectedIds: assigneeIds,
+              onClear: () => setAssigneeIds([]),
+              search: assigneeSearch,
+              onSearch: setAssigneeSearch,
+              placeholder: 'Filter assignees...',
+              items: filteredAssigneeOpts,
+              emptyText: 'No matching assignees.',
+              renderItem: (u) => (
+                <label
+                  key={u.id}
+                  className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                    assigneeIds.includes(u.id)
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-semibold'
+                      : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={assigneeIds.includes(u.id)}
+                    onChange={() => toggleId(setAssigneeIds, u.id)}
+                    className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span className="truncate flex-1">{u.name}</span>
+                  {u.role && <span className="text-[10px] text-slate-400 capitalize shrink-0">{u.role}</span>}
+                </label>
+              ),
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeDone}
+                onChange={(e) => setIncludeDone(e.target.checked)}
+                className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              Include completed (Done) tasks
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setProjectIds([]);
+                setProductIds([]);
+                setAssigneeIds([]);
+                setIncludeDone(true);
+                setProjectSearch('');
+                setProductSearch('');
+                setAssigneeSearch('');
+              }}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
+            >
+              Reset filters
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-stone-200 dark:border-slate-800 bg-stone-50/80 dark:bg-slate-800/50">
+          <div className="text-xs text-slate-600 dark:text-slate-300">
+            <span className={`font-extrabold ${matchingTasks.length > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+              {matchingTasks.length}
+            </span>{' '}
+            matching task{matchingTasks.length === 1 ? '' : 's'} will be exported
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={onClose}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-stone-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={exporting || matchingTasks.length === 0}
+              onClick={() => {
+                const { scopeLabel, filterSummary } = buildSummaryLabels();
+                void onConfirm({ matchingTasks, scopeLabel, filterSummary });
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white shadow-xs transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{exporting ? 'Exporting…' : `Download Excel (.xlsx)`}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

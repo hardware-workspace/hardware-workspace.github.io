@@ -1,5 +1,9 @@
 # Latest handoff
 
+## 27 December 2026 — Pre-export filter modal for Excel (`.xlsx`) export
+
+Added `ExcelExportModal` in `src/App.tsx` and pure helper `filterTasksForExcelExport` in `src/excelExport.js` (with tests in `src/excelExport.test.js`). Clicking **Export Excel** (filter bar, Gantt **By Assignee** row icon, or Team Workload member card icon) now opens a filter modal pre-populated with active filters, letting users multi-select **Project**, **Product** (cascades from selected projects), and **Assignee** (including `Unassigned`), toggle **Include completed (Done) tasks**, search each column, see the live matching task count, and download the filtered `.xlsx` workbook.
+
 ## 27 December 2026 — Add zero-dependency Excel (`.xlsx`) export
 
 Added native styled `.xlsx` export in `src/excelExport.js` (zero external dependencies; `npm` registry TLS is blocked in this environment, so a minimal OOXML ZIP writer builds valid Excel workbooks offline with ~6.8 kB gzipped overhead). Features two sheets:

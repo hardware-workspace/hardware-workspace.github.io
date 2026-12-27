@@ -3,6 +3,7 @@ import {
   buildExcelExportData,
   buildExcelExportFilename,
   buildExcelWorkbookBytes,
+  filterTasksForExcelExport,
   sanitizeExcelFilenamePart,
 } from './excelExport.js';
 
@@ -143,4 +144,27 @@ assert.ok(rawText.includes('<t>=1+1 should stay literal text</t>'));
 assert.ok(rawText.includes('<f>SUM(N2:N2)</f>'));
 assert.ok(rawText.includes('COUNTIF(Tasks!J2:J2,&quot;Done&quot;)'));
 
-console.log('Excel export data, filename, and OOXML workbook checks passed');
+const filterTasks = [
+  { id: 't1', project_id: 'p1', assignee_id: 'u1', status: 'in_progress' },
+  { id: 't2', project_id: 'p1', assignee_id: 'u1', status: 'done' },
+  { id: 't3', project_id: 'p2', assignee_id: 'u2', status: 'backlog' },
+  { id: 't4', project_id: 'p3', assignee_id: null, status: 'blocked' },
+  { id: 't5', project_id: 'p-arch', assignee_id: 'u1', status: 'backlog' },
+];
+const fProjectMap = {
+  p1: { id: 'p1', product_line_id: 'pl1' },
+  p2: { id: 'p2', product_line_id: 'pl1' },
+  p3: { id: 'p3', product_line_id: 'pl2' },
+  'p-arch': { id: 'p-arch', product_line_id: 'pl1', archived: true },
+};
+const fLineMap = { pl1: { id: 'pl1' }, pl2: { id: 'pl2' } };
+assert.equal(filterTasksForExcelExport(filterTasks, { projectMap: fProjectMap, productLineMap: fLineMap }).length, 4);
+assert.equal(filterTasksForExcelExport(filterTasks, { projectMap: fProjectMap, productLineMap: fLineMap, projectIds: ['pl1'] }).length, 3);
+assert.equal(filterTasksForExcelExport(filterTasks, { projectMap: fProjectMap, productLineMap: fLineMap, projectIds: ['pl1'], productIds: ['p1'] }).length, 2);
+assert.equal(filterTasksForExcelExport(filterTasks, { projectMap: fProjectMap, productLineMap: fLineMap, projectIds: ['pl1'], productIds: ['p1'], includeDone: false }).length, 1);
+assert.deepEqual(
+  filterTasksForExcelExport(filterTasks, { projectMap: fProjectMap, productLineMap: fLineMap, assigneeIds: ['unassigned'] }).map((t) => t.id),
+  ['t4']
+);
+
+console.log('Excel export data, filename, filter, and OOXML workbook checks passed');

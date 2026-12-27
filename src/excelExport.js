@@ -238,6 +238,36 @@ export function buildExcelExportFilename({ scopeLabel, todayIso }) {
   return `hardware_tasks_${scopePart}_${datePart}.xlsx`;
 }
 
+export function filterTasksForExcelExport(
+  tasks = [],
+  {
+    projectMap = {},
+    productLineMap = {},
+    projectIds = [],
+    productIds = [],
+    assigneeIds = [],
+    includeDone = true,
+  } = {}
+) {
+  const projectSet = new Set(projectIds);
+  const productSet = new Set(productIds);
+  const assigneeSet = new Set(assigneeIds);
+
+  return tasks.filter((task) => {
+    const prod = projectMap[task.project_id];
+    if (!prod || prod.archived) return false;
+    if (productLineMap[prod.product_line_id]?.archived) return false;
+    if (!includeDone && task.status === 'done') return false;
+    if (projectSet.size > 0 && !projectSet.has(prod.product_line_id)) return false;
+    if (productSet.size > 0 && !productSet.has(prod.id)) return false;
+    if (assigneeSet.size > 0) {
+      const key = task.assignee_id || 'unassigned';
+      if (!assigneeSet.has(key)) return false;
+    }
+    return true;
+  });
+}
+
 export function buildExcelExportData({
   tasks = [],
   productLineMap = {},
