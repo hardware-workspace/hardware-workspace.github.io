@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const checks = [
   ['account access', ['src/accountAccess.test.js']],
+  ['workspace sync', ['src/workspaceSync.test.js']],
   ['CSV security', ['src/security.test.js']],
   ['email worker', ['supabase/functions/send-task-emails/handler.test.js']],
   ['task scheduling', ['src/taskSchedule.test.js']],

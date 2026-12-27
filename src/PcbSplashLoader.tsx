@@ -84,7 +84,15 @@ const TRACE_VIAS: Array<{ x: number; y: number; delay: string }> = [
   { x: 1240, y: 695, delay: '2.45s' },
 ];
 
-export default function PcbSplashLoader({ label = 'Checking workspace access...' }: { label?: string }) {
+export default function PcbSplashLoader({
+  label = 'Checking workspace access...',
+  hint,
+  actions,
+}: {
+  label?: string;
+  hint?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
   return (
     <div className="auth-loading pcb-splash" role="status" aria-live="polite">
       <svg
@@ -139,7 +147,11 @@ export default function PcbSplashLoader({ label = 'Checking workspace access...'
         </g>
       </svg>
 
-      <span className="pcb-splash-text">{label}</span>
+      <div className="pcb-splash-content">
+        <span className="pcb-splash-text">{label}</span>
+        {hint && <p className="pcb-splash-hint">{hint}</p>}
+        {actions && <div className="pcb-splash-actions">{actions}</div>}
+      </div>
     </div>
   );
 }

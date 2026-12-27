@@ -14,4 +14,6 @@
 - Production migration history was reconciled against existing objects on 16 November 2026. All local migrations through `202611160001_personal_notes.sql` are recorded as applied; the previously missing Brevo retry migration was applied as part of that reconciliation.
 - Local untracked user files existed at the start of this setup: `User Guides/`, `hardware-tool-projects.json`, and `production-clear-proof.png`. Preserve them; never stage the JSON or image.
 
-Only write verified facts here. Do not treat historical task counts as a live database check.
+- Gantt **By Assignee** task rows display both their related **Project** (indigo badge) and **Product** (teal badge) above the task title (and in row/bar hover tooltips), with taller rows (`84 * rowZoom`) and clamped details in assignee mode.
+- Backend (`xqhxjolkaqqxqblqvrwg`) experienced a transient Postgres hang on 21 December 2026 (~10:30–10:36 Cairo; self-recovered by 10:44 to ~125ms responses). Hardening fixes bound auth/workspace/directory requests with timeouts, retry transient profile reads once, add splash escape/watchdog controls, pause background polling on hidden tabs with exponential backoff, and add `.github/workflows/health-check.yml`.
+- Only write verified facts here. Do not treat historical task counts as a live database check.

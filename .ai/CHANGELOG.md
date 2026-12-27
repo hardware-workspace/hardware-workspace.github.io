@@ -1,5 +1,7 @@
 # Meaningful development changes
 
+- 21 December 2026: Hardened auth access, splash loader, workspace polling, assignee polling, and added a 6-hour health check workflow (`.github/workflows/health-check.yml`) so transient Postgres stalls/freezes never trap users on `"Checking workspace access..."` or trigger relentless 3s hidden-tab retry storms.
+
 - 18 November 2026: Fixed the header notification bell being unresponsive-looking by removing the header's `overflow-hidden` (it clipped the popover) and anchoring the popover with `top-full` in `src/App.tsx`.
 
 - 17 November 2026: Raised Gantt dependency SVG wire overlay from `z-15` to `z-25` so wires appear *over* task bars. Removed the single-assignee product lock that blocked changing a task's assignee when the product had only one assignee.

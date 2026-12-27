@@ -55,12 +55,31 @@
   opacity: 0;
   animation: pcb-via-slow-appear 4.8s ease-in-out infinite;
 }
-.pcb-splash-text {
+.pcb-splash-content {
   position: relative;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  max-width: 420px;
+}
+.pcb-splash-text {
   padding: 6px 14px;
   border-radius: 9999px;
   background: rgba(248, 250, 252, 0.88);
+}
+.pcb-splash-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #475569;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.9);
+}
+.pcb-splash-actions {
+  margin-top: 2px;
 }
 @keyframes pcb-trace-slow-draw {
   0% {

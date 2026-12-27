@@ -8,6 +8,7 @@ import HardwareToolsView from './HardwareToolsView';
 import { noteToTaskTitle } from './noteTitle';
 import { realAccount } from './taskEmails';
 import { supabase } from './supabaseClient';
+import { withTimeout } from './requestTimeout.js';
 import { escapeCsvCell } from './security';
 import { addTaskDays, snapToTaskWorkingDay, taskDaysBetween, taskHoursOnDate, STANDARD_DAY_HOURS } from './taskSchedule';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -1092,20 +1093,42 @@ export default function App({ account, onSignOut }) {
   useEffect(() => {
     if (!shared || !supabase) return;
     let active = true;
+    let inFlight = false;
     const refreshUsers = async () => {
-      const { data, error } = await supabase.rpc('task_assignee_directory');
-      if (active && !error && Array.isArray(data)) {
-        setUsers(data.map(user => ({
-          ...user,
-          initials: (user.name || user.email || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase(),
-          color: 'bg-indigo-600',
-        })));
+      if (!active || inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const { data, error } = await withTimeout(
+          supabase.rpc('task_assignee_directory'),
+          10000,
+          'Assignee directory request timed out.',
+        );
+        if (active && !error && Array.isArray(data)) {
+          setUsers(data.map(user => ({
+            ...user,
+            initials: (user.name || user.email || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase(),
+            color: 'bg-indigo-600',
+          })));
+        }
+      } catch {
+        // Keep the previously loaded directory on transient failures or timeouts.
+      } finally {
+        inFlight = false;
       }
+    };
+    const handleVisibility = () => {
+      if (!document.hidden) void refreshUsers();
     };
     void refreshUsers();
     const interval = setInterval(refreshUsers, 30000);
     window.addEventListener('focus', refreshUsers);
-    return () => { active = false; clearInterval(interval); window.removeEventListener('focus', refreshUsers); };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener('focus', refreshUsers);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [shared]);
   const [dryRunReport, setDryRunReport] = useState(initialData.dryRunReport);
 
@@ -2545,7 +2568,20 @@ export default function App({ account, onSignOut }) {
         {/* MAIN VIEWPORT CONTENT */}
         {/* ==================================================================== */}
         <main className="workspace-main flex-1 min-h-0 px-3 lg:px-6 py-2 overflow-hidden flex flex-col">
-          {!workspace.ready ? <p role="status" className="p-5">Loading the shared workspace…</p> : <>
+          {!workspace.ready ? (
+            <div role="status" className="p-5 flex flex-wrap items-center gap-3">
+              <span>{workspace.status || 'Loading the shared workspace…'}</span>
+              {workspace.status && (
+                <button
+                  type="button"
+                  onClick={workspace.retryLoad}
+                  className="rounded-md border border-indigo-300 bg-white px-3 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  Retry now
+                </button>
+              )}
+            </div>
+          ) : <>
           {shared && !projects.length && activeTab === 'dashboard' && <p className="mb-2 rounded-lg bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
             {account.role === 'manager' ? 'Create a project and a product to start saving shared tasks.' : 'Your shared workspace is empty. Tasks will appear here once a manager adds them.'}
           </p>}
@@ -3590,7 +3626,15 @@ function GanttView({
     });
     return counts;
   }, [allTasks, taskMap]);
-  const rowHeight = Math.round(68 * rowZoom);
+  const rowHeight = Math.round((ganttGroupBy === 'assignee' ? 84 : 68) * rowZoom);
+  const ganttProjectMap = useMemo(
+    () => Object.fromEntries(projects.map((p) => [p.id, p])),
+    [projects]
+  );
+  const ganttProductLineMap = useMemo(
+    () => Object.fromEntries(productLines.map((pl) => [pl.id, pl])),
+    [productLines]
+  );
   const draggedTask = useRef(null);
   const [bulkStatus, setBulkStatus] = useState('done');
   const [bulkReason, setBulkReason] = useState('');
@@ -3989,6 +4033,9 @@ function GanttView({
 
   const renderTaskRow = (task) => {
     const assignee = task.assignee_id ? userMap[task.assignee_id] : null;
+    const taskProject = ganttProjectMap[task.project_id] || null;
+    const taskProductLine = taskProject ? ganttProductLineMap[taskProject.product_line_id] || null : null;
+    const projectLabel = [taskProductLine?.name, taskProject?.name].filter(Boolean).join(' / ');
     const overdue = isTaskOverdue(task);
     const scheduled = Boolean(task.start_date && task.due_date);
     const { leftPx, widthPx, startIso, plannedEnd, endIso, blockedWidthPx } = scheduled
@@ -4029,15 +4076,38 @@ function GanttView({
           style={{ width: `${leftColWidth}px`, height: `${rowHeight}px` }}
           onClick={() => { if (task.start_date) { if (task.start_date < timelineStart || diffCalendarDays(timelineStart, task.start_date) >= totalDays) { setCustomStart(task.start_date); setCustomEnd(addCalendarDays(task.start_date, 30)); setPeriodPreset('custom'); } else scrollToDate(task.start_date); } }}
           onContextMenu={(event) => { event.preventDefault(); onSelectTask(task.id); }}
-          title={itemNumber(task.id) + ' | Click to jump to the task bar; right-click to open'}
-          className="gantt-task-label sticky left-0 z-30 bg-white dark:bg-slate-900 group-hover:bg-stone-50 dark:group-hover:bg-slate-800/95 pl-10 pr-3 py-2 flex items-center justify-between border-r-2 border-stone-300 dark:border-slate-700 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] cursor-pointer"
+          title={`${itemNumber(task.id)}${projectLabel ? ` | ${projectLabel}` : ''} | Click to jump to the task bar; right-click to open`}
+          className={`gantt-task-label sticky left-0 z-30 bg-white dark:bg-slate-900 group-hover:bg-stone-50 dark:group-hover:bg-slate-800/95 pl-10 pr-3 ${ganttGroupBy === 'assignee' ? 'py-1.5' : 'py-2'} flex items-center justify-between border-r-2 border-stone-300 dark:border-slate-700 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)] cursor-pointer`}
         >
           {onBulkStatusChange && canEditTask(task) && <input type="checkbox" aria-label={'Select ' + task.title} className="mr-2" checked={checkedTasks.includes(task.id)} onClick={e => e.stopPropagation()} onChange={e => { const checked = e.target.checked; setCheckedTasks(previous => checked ? [...previous, task.id] : previous.filter(id => id !== task.id)); }} />}
           <div className="min-w-0 flex-1 pr-2">
+            {ganttGroupBy === 'assignee' && (taskProductLine || taskProject) && (
+              <div className="flex items-center gap-1 min-w-0 mb-0.5 overflow-hidden">
+                {taskProductLine && (
+                  <span
+                    title={`Project: ${taskProductLine.name}`}
+                    className="block max-w-[50%] truncate rounded px-1.5 py-[1px] bg-indigo-100/90 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 text-[9px] font-bold uppercase tracking-wide shrink-0"
+                  >
+                    {taskProductLine.name}
+                  </span>
+                )}
+                {taskProductLine && taskProject && (
+                  <span className="text-[9px] text-slate-400 shrink-0">/</span>
+                )}
+                {taskProject && (
+                  <span
+                    title={`Product: ${taskProject.name}`}
+                    className="block min-w-0 truncate rounded px-1.5 py-[1px] bg-teal-100/90 dark:bg-teal-950/80 text-teal-800 dark:text-teal-300 text-[9px] font-semibold shrink"
+                  >
+                    {taskProject.name}
+                  </span>
+                )}
+              </div>
+            )}
             <div className={`text-xs text-slate-800 dark:text-slate-100 font-bold leading-snug line-clamp-2 ${task.status === 'done' ? 'line-through decoration-1 decoration-black' : ''}`}>
               {task.title} <small className="text-slate-500">{itemNumber(task.id)}</small>
             </div>
-            {rowZoom >= 1 && <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight line-clamp-2">
+            {rowZoom >= 1 && <div className={`text-[11px] text-slate-500 dark:text-slate-400 leading-tight ${ganttGroupBy === 'assignee' ? 'line-clamp-1' : 'line-clamp-2'}`}>
               {task.details || 'No additional engineering details.'}
             </div>}
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
@@ -4187,7 +4257,7 @@ function GanttView({
                 onSelectTask(task.id);
               }
             }}
-            title={`#${itemNumber(task.id)} ${task.title}\nDetails: ${task.details || ''}\nWeight: ${task.weight ?? 5}/10 | Planned: ${task.planned_days ?? 1}d | Actual: ${task.actual_days ?? 0}d${
+            title={`#${itemNumber(task.id)} ${task.title}${projectLabel ? `\nProject: ${projectLabel}` : ''}\nDetails: ${task.details || ''}\nWeight: ${task.weight ?? 5}/10 | Planned: ${task.planned_days ?? 1}d | Actual: ${task.actual_days ?? 0}d${
               blockedDaysNum > 0 ? ` | Blocked: ${blockedDaysNum}d` : ''
             }\nStart: ${startIso} → Planned end: ${plannedEnd}${blockedWidthPx > 0 ? `\nBlocked through: ${endIso}` : ''}`}
             className={`absolute inset-y-0 text-white flex flex-col justify-between px-3 py-1.5 cursor-grab active:cursor-grabbing overflow-hidden ${

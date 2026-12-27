@@ -1,0 +1,55 @@
+name: Health check
+
+on:
+  schedule:
+    # Every 6 hours (UTC)
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: health-check
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - name: Check GitHub Pages frontend
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "https://hardware-workspace.github.io/")
+          echo "Frontend HTTP status: $code"
+          test "$code" -eq 200
+
+      - name: Check Supabase Auth health
+        run: |
+          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY repository variable."
+            exit 1
+          fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 \
+            -H "apikey: $VITE_SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $VITE_SUPABASE_ANON_KEY" \
+            "${VITE_SUPABASE_URL%/}/auth/v1/health")
+          echo "Supabase Auth HTTP status: $code"
+          test "$code" -eq 200
+
+      - name: Check Supabase Postgres responsiveness
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 \
+            -H "apikey: $VITE_SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $VITE_SUPABASE_ANON_KEY" \
+            "${VITE_SUPABASE_URL%/}/rest/v1/users?select=id&limit=1")
+          echo "Supabase Postgres HTTP status: $code"
+          # 401/403 is expected for anon (RLS/GRANT), proving Postgres answered.
+          # Timeouts or 5xx responses fail the check and trigger GitHub notifications.
+          case "$code" in
+            200|401|403) ;;
+            *) echo "Unexpected Postgres status: $code"; exit 1 ;;
+          esac
