@@ -7772,7 +7772,7 @@ function ExcelExportModal({
             )}
           </div>
         </div>
-        <div className="max-h-44 overflow-y-auto p-1.5 space-y-0.5">
+        <div className="max-h-60 sm:max-h-64 overflow-y-auto p-1.5 space-y-0.5">
           {items.length === 0 ? (
             <p className="text-[11px] text-slate-400 px-2 py-3 text-center">{emptyText}</p>
           ) : (
@@ -7859,6 +7859,109 @@ function ExcelExportModal({
         </div>
 
         <div className="p-4 overflow-y-auto space-y-3 flex-1 min-h-0">
+          <div className="rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-800/40 p-3 space-y-2">
+            {renderPillRow({
+              label: 'Status',
+              options: [
+                { value: 'backlog', label: 'Backlog' },
+                { value: 'in_progress', label: 'In Progress' },
+                { value: 'blocked', label: 'Blocked' },
+                { value: 'done', label: 'Done' },
+              ],
+              selected: statuses,
+              onToggle: (val) => toggleId(setStatuses, val),
+              onClearAll: () => setStatuses([]),
+              activeClass: 'bg-indigo-600 text-white border-indigo-600',
+            })}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+              {renderPillRow({
+                label: 'Priority',
+                options: [
+                  { value: 1, label: 'P1' },
+                  { value: 2, label: 'P2' },
+                  { value: 3, label: 'P3' },
+                  { value: 4, label: 'P4' },
+                ],
+                selected: priorities,
+                onToggle: (val) => toggleId(setPriorities, val),
+                onClearAll: () => setPriorities([]),
+                activeClass: 'bg-sky-600 text-white border-sky-600',
+              })}
+              {renderPillRow({
+                label: 'Critical',
+                options: [
+                  { value: 'critical', label: 'Critical' },
+                  { value: 'high', label: 'High' },
+                  { value: 'medium', label: 'Medium' },
+                  { value: 'low', label: 'Low' },
+                ],
+                selected: criticalities,
+                onToggle: (val) => toggleId(setCriticalities, val),
+                onClearAll: () => setCriticalities([]),
+                activeClass: 'bg-orange-600 text-white border-orange-600',
+              })}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200/70 dark:border-slate-700/70">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setOverdueOnly((prev) => !prev)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                    overdueOnly
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-rose-400'
+                  }`}
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  <span>Overdue only</span>
+                </button>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                  <span className="font-semibold">Dates:</span>
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    aria-label="Export start date from"
+                    className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-[11px]"
+                  />
+                  <span>→</span>
+                  <input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    aria-label="Export end date to"
+                    className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-[11px]"
+                  />
+                </div>
+              </div>
+              {hasAnyFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectIds([]);
+                    setProductIds([]);
+                    setAssigneeIds([]);
+                    setStatuses([]);
+                    setPriorities([]);
+                    setCriticalities([]);
+                    setOverdueOnly(false);
+                    setDateFrom('');
+                    setDateTo('');
+                    setProjectSearch('');
+                    setProductSearch('');
+                    setAssigneeSearch('');
+                    setProjectSelectedOnly(false);
+                    setProductSelectedOnly(false);
+                    setAssigneeSelectedOnly(false);
+                  }}
+                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Reset all filters
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {renderChecklistColumn({
               title: 'Project',
@@ -7986,109 +8089,6 @@ function ExcelExportModal({
                 );
               },
             })}
-          </div>
-
-          <div className="rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-800/40 p-3 space-y-2">
-            {renderPillRow({
-              label: 'Status',
-              options: [
-                { value: 'backlog', label: 'Backlog' },
-                { value: 'in_progress', label: 'In Progress' },
-                { value: 'blocked', label: 'Blocked' },
-                { value: 'done', label: 'Done' },
-              ],
-              selected: statuses,
-              onToggle: (val) => toggleId(setStatuses, val),
-              onClearAll: () => setStatuses([]),
-              activeClass: 'bg-indigo-600 text-white border-indigo-600',
-            })}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
-              {renderPillRow({
-                label: 'Priority',
-                options: [
-                  { value: 1, label: 'P1' },
-                  { value: 2, label: 'P2' },
-                  { value: 3, label: 'P3' },
-                  { value: 4, label: 'P4' },
-                ],
-                selected: priorities,
-                onToggle: (val) => toggleId(setPriorities, val),
-                onClearAll: () => setPriorities([]),
-                activeClass: 'bg-sky-600 text-white border-sky-600',
-              })}
-              {renderPillRow({
-                label: 'Critical',
-                options: [
-                  { value: 'critical', label: 'Critical' },
-                  { value: 'high', label: 'High' },
-                  { value: 'medium', label: 'Medium' },
-                  { value: 'low', label: 'Low' },
-                ],
-                selected: criticalities,
-                onToggle: (val) => toggleId(setCriticalities, val),
-                onClearAll: () => setCriticalities([]),
-                activeClass: 'bg-orange-600 text-white border-orange-600',
-              })}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200/70 dark:border-slate-700/70">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setOverdueOnly((prev) => !prev)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                    overdueOnly
-                      ? 'bg-rose-600 text-white border-rose-600'
-                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-rose-400'
-                  }`}
-                >
-                  <AlertTriangle className="w-3 h-3" />
-                  <span>Overdue only</span>
-                </button>
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
-                  <span className="font-semibold">Dates:</span>
-                  <input
-                    type="date"
-                    value={dateFrom}
-                    onChange={(e) => setDateFrom(e.target.value)}
-                    aria-label="Export start date from"
-                    className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-[11px]"
-                  />
-                  <span>→</span>
-                  <input
-                    type="date"
-                    value={dateTo}
-                    onChange={(e) => setDateTo(e.target.value)}
-                    aria-label="Export end date to"
-                    className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-[11px]"
-                  />
-                </div>
-              </div>
-              {hasAnyFilter && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProjectIds([]);
-                    setProductIds([]);
-                    setAssigneeIds([]);
-                    setStatuses([]);
-                    setPriorities([]);
-                    setCriticalities([]);
-                    setOverdueOnly(false);
-                    setDateFrom('');
-                    setDateTo('');
-                    setProjectSearch('');
-                    setProductSearch('');
-                    setAssigneeSearch('');
-                    setProjectSelectedOnly(false);
-                    setProductSelectedOnly(false);
-                    setAssigneeSelectedOnly(false);
-                  }}
-                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
-                >
-                  Reset all filters
-                </button>
-              )}
-            </div>
           </div>
         </div>
 

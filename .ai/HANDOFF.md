@@ -1,5 +1,9 @@
 # Latest handoff
 
+## 29 December 2026 — Move Excel export filter bar above checklists & increase checklist height
+
+Moved the `Status` / `Priority` / `Critical` / `Overdue only` / `Dates` filter bar above the `Project` / `Product` / `Assignee` 3-column grid in `ExcelExportModal` (`src/App.tsx`), matching the top-down filtering flow, and increased checklist height from `max-h-44` to `max-h-60 sm:max-h-64`.
+
 ## 29 December 2026 — Simplify Excel export checklist column header (remove confusing `All (N)` checkbox)
 
 Removed the duplicate `All (N)` checkbox in `ExcelExportModal`'s `renderChecklistColumn` (`src/App.tsx`), replacing it with a clear header badge (`All included` vs `k selected`) and a plain count label (`N available` / `Showing X of N` / `X checked`) next to `Select all` / `Check matches (X)`.
