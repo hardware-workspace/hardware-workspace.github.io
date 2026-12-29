@@ -7704,7 +7704,7 @@ function ExcelExportModal({
               {title}
             </span>
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
-              {isAllMode ? `All (${allCount})` : `${selectedIds.length} / ${allCount}`}
+              {isAllMode ? 'All included' : `${selectedIds.length} selected`}
             </span>
           </div>
           {!isAllMode && (
@@ -7725,7 +7725,7 @@ function ExcelExportModal({
                 type="button"
                 onClick={onSelectAllMode}
                 className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                title="Reset this column to All"
+                title="Clear checks and include all items"
               >
                 Clear
               </button>
@@ -7753,15 +7753,13 @@ function ExcelExportModal({
             )}
           </div>
           <div className="flex items-center justify-between gap-1 text-[10px]">
-            <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isAllMode}
-                onChange={onSelectAllMode}
-                className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
-              />
-              <span>All ({allCount})</span>
-            </label>
+            <span className="font-medium text-slate-500 dark:text-slate-400">
+              {selectedOnly
+                ? `${items.length} checked`
+                : hasSearch
+                  ? `Showing ${items.length} of ${allCount}`
+                  : `${allCount} available`}
+            </span>
             {items.length > 0 && (
               <button
                 type="button"

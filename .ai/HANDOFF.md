@@ -1,5 +1,9 @@
 # Latest handoff
 
+## 29 December 2026 — Simplify Excel export checklist column header (remove confusing `All (N)` checkbox)
+
+Removed the duplicate `All (N)` checkbox in `ExcelExportModal`'s `renderChecklistColumn` (`src/App.tsx`), replacing it with a clear header badge (`All included` vs `k selected`) and a plain count label (`N available` / `Showing X of N` / `X checked`) next to `Select all` / `Check matches (X)`.
+
 ## 29 December 2026 — Make Excel export lower filters drive upper selection checklists
 
 Updated `ExcelExportModal` in `src/App.tsx` so the lower filter bar (`Status`, `Priority`, `Critical`, `Overdue only`, `Dates`) actively filters the upper `Project`, `Product`, and `Assignee` checklists (`upperFilteredTasks` -> `projectTaskCounts` / `productTaskCounts` / `assigneeTaskCounts`). Each row displays its live matching task count, zero-count unselected items are hidden when filters narrow the set, and already-checked items remain visible with `0` so nothing disappears silently.
