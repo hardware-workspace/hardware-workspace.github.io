@@ -1,5 +1,9 @@
 # Latest handoff
 
+## 29 December 2026 — Make Excel export lower filters drive upper selection checklists
+
+Updated `ExcelExportModal` in `src/App.tsx` so the lower filter bar (`Status`, `Priority`, `Critical`, `Overdue only`, `Dates`) actively filters the upper `Project`, `Product`, and `Assignee` checklists (`upperFilteredTasks` -> `projectTaskCounts` / `productTaskCounts` / `assigneeTaskCounts`). Each row displays its live matching task count, zero-count unselected items are hidden when filters narrow the set, and already-checked items remain visible with `0` so nothing disappears silently.
+
 ## 29 December 2026 — Expand Excel export modal filters & quick selection controls
 
 Enhanced `ExcelExportModal` in `src/App.tsx` and `filterTasksForExcelExport` in `src/excelExport.js` (with tests in `src/excelExport.test.js`):

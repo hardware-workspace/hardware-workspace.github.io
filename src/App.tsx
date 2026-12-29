@@ -7510,23 +7510,61 @@ function ExcelExportModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [exporting, onClose]);
 
+  const upperFilteredTasks = useMemo(
+    () => filterTasksForExcelExport(tasks, {
+      projectMap,
+      productLineMap,
+      statuses,
+      priorities,
+      criticalities,
+      overdueOnly,
+      dateFrom,
+      dateTo,
+      isTaskOverdue,
+    }),
+    [tasks, projectMap, productLineMap, statuses, priorities, criticalities, overdueOnly, dateFrom, dateTo]
+  );
+
+  const projectTaskCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const task of upperFilteredTasks) {
+      const prod = projectMap[task.project_id];
+      if (!prod) continue;
+      counts.set(prod.product_line_id, (counts.get(prod.product_line_id) || 0) + 1);
+    }
+    return counts;
+  }, [upperFilteredTasks, projectMap]);
+
   const activeProjects = useMemo(
     () => productLines
       .filter((pl) => !pl.archived)
+      .filter((pl) => (projectTaskCounts.get(pl.id) || 0) > 0 || projectIds.includes(pl.id))
       .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0) || a.name.localeCompare(b.name)),
-    [productLines]
+    [productLines, projectTaskCounts, projectIds]
   );
+
+  const productTaskCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const task of upperFilteredTasks) {
+      const prod = projectMap[task.project_id];
+      if (!prod) continue;
+      if (projectIds.length > 0 && !projectIds.includes(prod.product_line_id)) continue;
+      counts.set(prod.id, (counts.get(prod.id) || 0) + 1);
+    }
+    return counts;
+  }, [upperFilteredTasks, projectMap, projectIds]);
 
   const visibleProducts = useMemo(
     () => projects
       .filter((p) => !p.archived && !productLineMap[p.product_line_id]?.archived)
       .filter((p) => projectIds.length === 0 || projectIds.includes(p.product_line_id))
+      .filter((p) => (productTaskCounts.get(p.id) || 0) > 0 || productIds.includes(p.id))
       .sort((a, b) => {
         const plA = productLineMap[a.product_line_id]?.name || '';
         const plB = productLineMap[b.product_line_id]?.name || '';
         return plA.localeCompare(plB) || a.name.localeCompare(b.name);
       }),
-    [projects, projectIds, productLineMap]
+    [projects, projectIds, productLineMap, productTaskCounts, productIds]
   );
 
   // Drop selected products that no longer belong to the selected projects
@@ -7542,14 +7580,27 @@ function ExcelExportModal({
   useEffect(() => { if (productIds.length === 0) setProductSelectedOnly(false); }, [productIds.length]);
   useEffect(() => { if (assigneeIds.length === 0) setAssigneeSelectedOnly(false); }, [assigneeIds.length]);
 
+  const assigneeTaskCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const task of upperFilteredTasks) {
+      const prod = projectMap[task.project_id];
+      if (!prod) continue;
+      if (projectIds.length > 0 && !projectIds.includes(prod.product_line_id)) continue;
+      if (productIds.length > 0 && !productIds.includes(prod.id)) continue;
+      const key = task.assignee_id || 'unassigned';
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [upperFilteredTasks, projectMap, projectIds, productIds]);
+
   const assigneeOptions = useMemo(() => {
     const list = users
       .filter((u) => u.is_active)
       .map((u) => ({ id: u.id, name: u.name, role: u.role }))
       .sort((a, b) => a.name.localeCompare(b.name));
     list.push({ id: 'unassigned', name: 'Unassigned', role: '' });
-    return list;
-  }, [users]);
+    return list.filter((u) => (assigneeTaskCounts.get(u.id) || 0) > 0 || assigneeIds.includes(u.id));
+  }, [users, assigneeTaskCounts, assigneeIds]);
 
   const filteredProjectOpts = activeProjects.filter((pl) => {
     if (projectSelectedOnly && !projectIds.includes(pl.id)) return false;
@@ -7825,24 +7876,30 @@ function ExcelExportModal({
               placeholder: 'Filter projects...',
               items: filteredProjectOpts,
               emptyText: 'No matching projects.',
-              renderItem: (pl) => (
-                <label
-                  key={pl.id}
-                  className={`flex items-center gap-2 px-2 py-1 rounded-lg text-xs cursor-pointer transition-colors ${
-                    projectIds.includes(pl.id)
-                      ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-200 font-semibold'
-                      : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={projectIds.includes(pl.id)}
-                    onChange={() => toggleId(setProjectIds, pl.id)}
-                    className="rounded border-stone-300 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <span className="truncate">{pl.name}</span>
-                </label>
-              ),
+              renderItem: (pl) => {
+                const count = projectTaskCounts.get(pl.id) || 0;
+                return (
+                  <label
+                    key={pl.id}
+                    className={`flex items-center gap-2 px-2 py-1 rounded-lg text-xs cursor-pointer transition-colors ${
+                      projectIds.includes(pl.id)
+                        ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-200 font-semibold'
+                        : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={projectIds.includes(pl.id)}
+                      onChange={() => toggleId(setProjectIds, pl.id)}
+                      className="rounded border-stone-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span className="truncate flex-1">{pl.name}</span>
+                    <span className={`text-[10px] font-semibold tabular-nums shrink-0 ${count === 0 ? 'text-slate-300 dark:text-slate-600' : 'text-slate-400'}`}>
+                      {count}
+                    </span>
+                  </label>
+                );
+              },
             })}
 
             {renderChecklistColumn({
@@ -7861,6 +7918,7 @@ function ExcelExportModal({
               emptyText: 'No matching products.',
               renderItem: (p) => {
                 const plName = productLineMap[p.product_line_id]?.name || '';
+                const count = productTaskCounts.get(p.id) || 0;
                 return (
                   <label
                     key={p.id}
@@ -7882,6 +7940,9 @@ function ExcelExportModal({
                         <span className="block truncate text-[10px] font-normal text-slate-400">{plName}</span>
                       )}
                     </span>
+                    <span className={`text-[10px] font-semibold tabular-nums shrink-0 mt-0.5 ${count === 0 ? 'text-slate-300 dark:text-slate-600' : 'text-slate-400'}`}>
+                      {count}
+                    </span>
                   </label>
                 );
               },
@@ -7901,25 +7962,31 @@ function ExcelExportModal({
               placeholder: 'Filter assignees...',
               items: filteredAssigneeOpts,
               emptyText: 'No matching assignees.',
-              renderItem: (u) => (
-                <label
-                  key={u.id}
-                  className={`flex items-center gap-2 px-2 py-1 rounded-lg text-xs cursor-pointer transition-colors ${
-                    assigneeIds.includes(u.id)
-                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-semibold'
-                      : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={assigneeIds.includes(u.id)}
-                    onChange={() => toggleId(setAssigneeIds, u.id)}
-                    className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span className="truncate flex-1">{u.name}</span>
-                  {u.role && <span className="text-[10px] text-slate-400 capitalize shrink-0">{u.role}</span>}
-                </label>
-              ),
+              renderItem: (u) => {
+                const count = assigneeTaskCounts.get(u.id) || 0;
+                return (
+                  <label
+                    key={u.id}
+                    className={`flex items-center gap-2 px-2 py-1 rounded-lg text-xs cursor-pointer transition-colors ${
+                      assigneeIds.includes(u.id)
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-semibold'
+                        : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={assigneeIds.includes(u.id)}
+                      onChange={() => toggleId(setAssigneeIds, u.id)}
+                      className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span className="truncate flex-1">{u.name}</span>
+                    {u.role && <span className="text-[10px] text-slate-400 capitalize shrink-0">{u.role}</span>}
+                    <span className={`text-[10px] font-semibold tabular-nums shrink-0 ${count === 0 ? 'text-slate-300 dark:text-slate-600' : 'text-slate-400'}`}>
+                      {count}
+                    </span>
+                  </label>
+                );
+              },
             })}
           </div>
 
