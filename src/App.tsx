@@ -2115,15 +2115,26 @@ export default function App({ account, onSignOut }) {
     projectIds: string[];
     productIds: string[];
     assigneeIds: string[];
-    includeDone: boolean;
+    statuses: string[];
+    priorities: number[];
+    criticalities: string[];
+    overdueOnly: boolean;
+    dateFrom: string;
+    dateTo: string;
   } | null>(null);
 
   const openExcelExportModal = (overrides: {
     projectIds?: string[];
     productIds?: string[];
     assigneeIds?: string[];
-    includeDone?: boolean;
+    statuses?: string[];
+    priorities?: number[];
+    criticalities?: string[];
+    overdueOnly?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
   } = {}) => {
+    const hasExplicitOverrides = Object.keys(overrides).length > 0;
     const defaultAssignees = overrides.assigneeIds ?? (
       myTasksOnly ? [currentUser.id] : [...selectedAssignees]
     );
@@ -2131,10 +2142,15 @@ export default function App({ account, onSignOut }) {
     const defaultProducts = overrides.productIds ?? [...selectedProjects];
     setExcelExportModal({
       open: true,
-      projectIds: defaultProjects,
-      productIds: defaultProducts,
+      projectIds: hasExplicitOverrides ? (overrides.projectIds ?? []) : defaultProjects,
+      productIds: hasExplicitOverrides ? (overrides.productIds ?? []) : defaultProducts,
       assigneeIds: defaultAssignees,
-      includeDone: overrides.includeDone ?? true,
+      statuses: overrides.statuses ?? (hasExplicitOverrides ? [] : [...selectedStatuses]),
+      priorities: overrides.priorities ?? (hasExplicitOverrides ? [] : [...selectedPriorities]),
+      criticalities: overrides.criticalities ?? (hasExplicitOverrides ? [] : [...selectedCriticalities]),
+      overdueOnly: overrides.overdueOnly ?? (hasExplicitOverrides ? false : overdueOnly),
+      dateFrom: overrides.dateFrom ?? '',
+      dateTo: overrides.dateTo ?? '',
     });
   };
 
@@ -7473,10 +7489,18 @@ function ExcelExportModal({
   const [projectIds, setProjectIds] = useState<string[]>(initial.projectIds || []);
   const [productIds, setProductIds] = useState<string[]>(initial.productIds || []);
   const [assigneeIds, setAssigneeIds] = useState<string[]>(initial.assigneeIds || []);
-  const [includeDone, setIncludeDone] = useState<boolean>(initial.includeDone ?? true);
+  const [statuses, setStatuses] = useState<string[]>(initial.statuses || []);
+  const [priorities, setPriorities] = useState<number[]>(initial.priorities || []);
+  const [criticalities, setCriticalities] = useState<string[]>(initial.criticalities || []);
+  const [overdueOnly, setOverdueOnly] = useState<boolean>(Boolean(initial.overdueOnly));
+  const [dateFrom, setDateFrom] = useState<string>(initial.dateFrom || '');
+  const [dateTo, setDateTo] = useState<string>(initial.dateTo || '');
   const [projectSearch, setProjectSearch] = useState('');
   const [productSearch, setProductSearch] = useState('');
   const [assigneeSearch, setAssigneeSearch] = useState('');
+  const [projectSelectedOnly, setProjectSelectedOnly] = useState(false);
+  const [productSelectedOnly, setProductSelectedOnly] = useState(false);
+  const [assigneeSelectedOnly, setAssigneeSelectedOnly] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -7514,6 +7538,10 @@ function ExcelExportModal({
     }));
   }, [projectIds, projectMap]);
 
+  useEffect(() => { if (projectIds.length === 0) setProjectSelectedOnly(false); }, [projectIds.length]);
+  useEffect(() => { if (productIds.length === 0) setProductSelectedOnly(false); }, [productIds.length]);
+  useEffect(() => { if (assigneeIds.length === 0) setAssigneeSelectedOnly(false); }, [assigneeIds.length]);
+
   const assigneeOptions = useMemo(() => {
     const list = users
       .filter((u) => u.is_active)
@@ -7523,18 +7551,21 @@ function ExcelExportModal({
     return list;
   }, [users]);
 
-  const filteredProjectOpts = activeProjects.filter((pl) =>
-    pl.name.toLowerCase().includes(projectSearch.trim().toLowerCase())
-  );
+  const filteredProjectOpts = activeProjects.filter((pl) => {
+    if (projectSelectedOnly && !projectIds.includes(pl.id)) return false;
+    return pl.name.toLowerCase().includes(projectSearch.trim().toLowerCase());
+  });
   const filteredProductOpts = visibleProducts.filter((p) => {
+    if (productSelectedOnly && !productIds.includes(p.id)) return false;
     const q = productSearch.trim().toLowerCase();
     if (!q) return true;
     const plName = productLineMap[p.product_line_id]?.name || '';
     return p.name.toLowerCase().includes(q) || plName.toLowerCase().includes(q);
   });
-  const filteredAssigneeOpts = assigneeOptions.filter((u) =>
-    u.name.toLowerCase().includes(assigneeSearch.trim().toLowerCase())
-  );
+  const filteredAssigneeOpts = assigneeOptions.filter((u) => {
+    if (assigneeSelectedOnly && !assigneeIds.includes(u.id)) return false;
+    return u.name.toLowerCase().includes(assigneeSearch.trim().toLowerCase());
+  });
 
   const matchingTasks = useMemo(
     () => filterTasksForExcelExport(tasks, {
@@ -7543,13 +7574,23 @@ function ExcelExportModal({
       projectIds,
       productIds,
       assigneeIds,
-      includeDone,
+      statuses,
+      priorities,
+      criticalities,
+      overdueOnly,
+      dateFrom,
+      dateTo,
+      isTaskOverdue,
     }),
-    [tasks, projectMap, productLineMap, projectIds, productIds, assigneeIds, includeDone]
+    [tasks, projectMap, productLineMap, projectIds, productIds, assigneeIds, statuses, priorities, criticalities, overdueOnly, dateFrom, dateTo]
   );
 
   const toggleId = (setter, id) => {
     setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
+
+  const selectVisibleIds = (setter, visibleItems) => {
+    setter((prev) => [...new Set([...prev, ...visibleItems.map((item) => item.id)])]);
   };
 
   const buildSummaryLabels = () => {
@@ -7566,7 +7607,7 @@ function ExcelExportModal({
       scopeLabel = productNames[0];
     } else if (assigneeNames.length === 1 && (projectNames.length === 1 || productNames.length === 1)) {
       scopeLabel = `${assigneeNames[0]}_${productNames[0] || projectNames[0]}`;
-    } else if (assigneeNames.length > 0 || projectNames.length > 0 || productNames.length > 0) {
+    } else if (assigneeNames.length > 0 || projectNames.length > 0 || productNames.length > 0 || statuses.length > 0 || priorities.length > 0 || criticalities.length > 0 || overdueOnly || dateFrom || dateTo) {
       scopeLabel = 'Filtered';
     }
 
@@ -7574,7 +7615,11 @@ function ExcelExportModal({
     if (projectNames.length > 0) parts.push(`Projects: ${projectNames.join(', ')}`);
     if (productNames.length > 0) parts.push(`Products: ${productNames.join(', ')}`);
     if (assigneeNames.length > 0) parts.push(`Assignees: ${assigneeNames.join(', ')}`);
-    if (!includeDone) parts.push('Excluding Done');
+    if (statuses.length > 0) parts.push(`Status: ${statuses.map((s) => STATUS_META[s]?.label || s).join(', ')}`);
+    if (priorities.length > 0) parts.push(`Priority: ${priorities.map((p) => `P${p}`).join(', ')}`);
+    if (criticalities.length > 0) parts.push(`Criticality: ${criticalities.map((c) => CRITICALITY_META[c]?.label || c).join(', ')}`);
+    if (overdueOnly) parts.push('Overdue only');
+    if (dateFrom || dateTo) parts.push(`Dates: ${dateFrom || '…'} → ${dateTo || '…'}`);
 
     return {
       scopeLabel,
@@ -7585,73 +7630,169 @@ function ExcelExportModal({
   const renderChecklistColumn = ({
     title,
     badgeClass,
+    allCount,
     selectedIds,
-    onClear,
+    onSelectAllMode,
+    onSelectVisible,
+    selectedOnly,
+    onToggleSelectedOnly,
     search,
     onSearch,
     placeholder,
     items,
     emptyText,
     renderItem,
-  }) => (
-    <div className="flex flex-col rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-800/50 overflow-hidden">
-      <div className="flex items-center justify-between px-3 py-2 border-b border-stone-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${badgeClass}`}>
-            {title}
-          </span>
-          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            {selectedIds.length === 0 ? 'All' : `${selectedIds.length} selected`}
-          </span>
+  }) => {
+    const isAllMode = selectedIds.length === 0;
+    const hasSearch = search.trim().length > 0;
+    return (
+      <div className="flex flex-col rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-800/50 overflow-hidden">
+        <div className="flex items-center justify-between gap-1 px-2.5 py-2 border-b border-stone-200 dark:border-slate-700 bg-white/85 dark:bg-slate-900/70">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded shrink-0 ${badgeClass}`}>
+              {title}
+            </span>
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+              {isAllMode ? `All (${allCount})` : `${selectedIds.length} / ${allCount}`}
+            </span>
+          </div>
+          {!isAllMode && (
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onToggleSelectedOnly}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors ${
+                  selectedOnly
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-indigo-400'
+                }`}
+                title="Show only checked items"
+              >
+                Selected
+              </button>
+              <button
+                type="button"
+                onClick={onSelectAllMode}
+                className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                title="Reset this column to All"
+              >
+                Clear
+              </button>
+            </div>
+          )}
         </div>
-        {selectedIds.length > 0 && (
+        <div className="p-2 border-b border-stone-200/80 dark:border-slate-700/80 space-y-1.5">
+          <div className="relative">
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => onSearch(e.target.value)}
+              placeholder={placeholder}
+              className="w-full pl-2.5 pr-6 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+            {hasSearch && (
+              <button
+                type="button"
+                onClick={() => onSearch('')}
+                aria-label={`Clear ${title} search`}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-1 text-[10px]">
+            <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isAllMode}
+                onChange={onSelectAllMode}
+                className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span>All ({allCount})</span>
+            </label>
+            {items.length > 0 && (
+              <button
+                type="button"
+                onClick={onSelectVisible}
+                className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                title={hasSearch ? 'Check all items matching search' : 'Check all visible items'}
+              >
+                {hasSearch ? `Check matches (${items.length})` : 'Select all'}
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="max-h-44 overflow-y-auto p-1.5 space-y-0.5">
+          {items.length === 0 ? (
+            <p className="text-[11px] text-slate-400 px-2 py-3 text-center">{emptyText}</p>
+          ) : (
+            items.map(renderItem)
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderPillRow = ({ label, options, selected, onToggle, onClearAll, activeClass }) => (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 w-16 shrink-0">
+        {label}
+      </span>
+      <button
+        type="button"
+        onClick={onClearAll}
+        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+          selected.length === 0
+            ? 'bg-slate-800 dark:bg-white text-white dark:text-slate-900 border-slate-800 dark:border-white'
+            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-slate-400'
+        }`}
+      >
+        All
+      </button>
+      {options.map((opt) => {
+        const active = selected.includes(opt.value);
+        return (
           <button
+            key={String(opt.value)}
             type="button"
-            onClick={onClear}
-            className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+            onClick={() => onToggle(opt.value)}
+            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+              active
+                ? activeClass
+                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-slate-400'
+            }`}
           >
-            All
+            {opt.label}
           </button>
-        )}
-      </div>
-      <div className="p-2 border-b border-stone-200/80 dark:border-slate-700/80">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => onSearch(e.target.value)}
-          placeholder={placeholder}
-          className="w-full px-2.5 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        />
-      </div>
-      <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
-        {items.length === 0 ? (
-          <p className="text-[11px] text-slate-400 px-2 py-3 text-center">{emptyText}</p>
-        ) : (
-          items.map(renderItem)
-        )}
-      </div>
+        );
+      })}
     </div>
   );
+
+  const hasAnyFilter = projectIds.length > 0 || productIds.length > 0 || assigneeIds.length > 0
+    || statuses.length > 0 || priorities.length > 0 || criticalities.length > 0
+    || overdueOnly || Boolean(dateFrom) || Boolean(dateTo);
 
   return (
     <div
       onClick={() => { if (!exporting) onClose(); }}
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Export tasks to Excel"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="circuit-modal-header bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-stone-200 dark:border-slate-800"
+        className="circuit-modal-header bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-stone-200 dark:border-slate-800"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-stone-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
-              <FileSpreadsheet className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+              <FileSpreadsheet className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">Export Tasks to Excel (.xlsx)</h3>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white leading-tight">Export Tasks to Excel (.xlsx)</h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Leave any filter on <strong>All</strong> to include every item in that column.
               </p>
@@ -7668,13 +7809,17 @@ function ExcelExportModal({
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-4">
+        <div className="p-4 overflow-y-auto space-y-3 flex-1 min-h-0">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {renderChecklistColumn({
               title: 'Project',
               badgeClass: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300',
+              allCount: activeProjects.length,
               selectedIds: projectIds,
-              onClear: () => setProjectIds([]),
+              onSelectAllMode: () => setProjectIds([]),
+              onSelectVisible: () => selectVisibleIds(setProjectIds, filteredProjectOpts),
+              selectedOnly: projectSelectedOnly,
+              onToggleSelectedOnly: () => setProjectSelectedOnly((prev) => !prev),
               search: projectSearch,
               onSearch: setProjectSearch,
               placeholder: 'Filter projects...',
@@ -7683,7 +7828,7 @@ function ExcelExportModal({
               renderItem: (pl) => (
                 <label
                   key={pl.id}
-                  className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                  className={`flex items-center gap-2 px-2 py-1 rounded-lg text-xs cursor-pointer transition-colors ${
                     projectIds.includes(pl.id)
                       ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-200 font-semibold'
                       : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
@@ -7703,8 +7848,12 @@ function ExcelExportModal({
             {renderChecklistColumn({
               title: 'Product',
               badgeClass: 'bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300',
+              allCount: visibleProducts.length,
               selectedIds: productIds,
-              onClear: () => setProductIds([]),
+              onSelectAllMode: () => setProductIds([]),
+              onSelectVisible: () => selectVisibleIds(setProductIds, filteredProductOpts),
+              selectedOnly: productSelectedOnly,
+              onToggleSelectedOnly: () => setProductSelectedOnly((prev) => !prev),
               search: productSearch,
               onSearch: setProductSearch,
               placeholder: 'Filter products...',
@@ -7715,7 +7864,7 @@ function ExcelExportModal({
                 return (
                   <label
                     key={p.id}
-                    className={`flex items-start gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                    className={`flex items-start gap-2 px-2 py-1 rounded-lg text-xs cursor-pointer transition-colors ${
                       productIds.includes(p.id)
                         ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200 font-semibold'
                         : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
@@ -7741,8 +7890,12 @@ function ExcelExportModal({
             {renderChecklistColumn({
               title: 'Assignee',
               badgeClass: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300',
+              allCount: assigneeOptions.length,
               selectedIds: assigneeIds,
-              onClear: () => setAssigneeIds([]),
+              onSelectAllMode: () => setAssigneeIds([]),
+              onSelectVisible: () => selectVisibleIds(setAssigneeIds, filteredAssigneeOpts),
+              selectedOnly: assigneeSelectedOnly,
+              onToggleSelectedOnly: () => setAssigneeSelectedOnly((prev) => !prev),
               search: assigneeSearch,
               onSearch: setAssigneeSearch,
               placeholder: 'Filter assignees...',
@@ -7751,7 +7904,7 @@ function ExcelExportModal({
               renderItem: (u) => (
                 <label
                   key={u.id}
-                  className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                  className={`flex items-center gap-2 px-2 py-1 rounded-lg text-xs cursor-pointer transition-colors ${
                     assigneeIds.includes(u.id)
                       ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-semibold'
                       : 'hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
@@ -7770,35 +7923,111 @@ function ExcelExportModal({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeDone}
-                onChange={(e) => setIncludeDone(e.target.checked)}
-                className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
-              />
-              Include completed (Done) tasks
-            </label>
-            <button
-              type="button"
-              onClick={() => {
-                setProjectIds([]);
-                setProductIds([]);
-                setAssigneeIds([]);
-                setIncludeDone(true);
-                setProjectSearch('');
-                setProductSearch('');
-                setAssigneeSearch('');
-              }}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
-            >
-              Reset filters
-            </button>
+          <div className="rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-800/40 p-3 space-y-2">
+            {renderPillRow({
+              label: 'Status',
+              options: [
+                { value: 'backlog', label: 'Backlog' },
+                { value: 'in_progress', label: 'In Progress' },
+                { value: 'blocked', label: 'Blocked' },
+                { value: 'done', label: 'Done' },
+              ],
+              selected: statuses,
+              onToggle: (val) => toggleId(setStatuses, val),
+              onClearAll: () => setStatuses([]),
+              activeClass: 'bg-indigo-600 text-white border-indigo-600',
+            })}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+              {renderPillRow({
+                label: 'Priority',
+                options: [
+                  { value: 1, label: 'P1' },
+                  { value: 2, label: 'P2' },
+                  { value: 3, label: 'P3' },
+                  { value: 4, label: 'P4' },
+                ],
+                selected: priorities,
+                onToggle: (val) => toggleId(setPriorities, val),
+                onClearAll: () => setPriorities([]),
+                activeClass: 'bg-sky-600 text-white border-sky-600',
+              })}
+              {renderPillRow({
+                label: 'Critical',
+                options: [
+                  { value: 'critical', label: 'Critical' },
+                  { value: 'high', label: 'High' },
+                  { value: 'medium', label: 'Medium' },
+                  { value: 'low', label: 'Low' },
+                ],
+                selected: criticalities,
+                onToggle: (val) => toggleId(setCriticalities, val),
+                onClearAll: () => setCriticalities([]),
+                activeClass: 'bg-orange-600 text-white border-orange-600',
+              })}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200/70 dark:border-slate-700/70">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setOverdueOnly((prev) => !prev)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                    overdueOnly
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-rose-400'
+                  }`}
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  <span>Overdue only</span>
+                </button>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                  <span className="font-semibold">Dates:</span>
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    aria-label="Export start date from"
+                    className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-[11px]"
+                  />
+                  <span>→</span>
+                  <input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    aria-label="Export end date to"
+                    className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 text-[11px]"
+                  />
+                </div>
+              </div>
+              {hasAnyFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectIds([]);
+                    setProductIds([]);
+                    setAssigneeIds([]);
+                    setStatuses([]);
+                    setPriorities([]);
+                    setCriticalities([]);
+                    setOverdueOnly(false);
+                    setDateFrom('');
+                    setDateTo('');
+                    setProjectSearch('');
+                    setProductSearch('');
+                    setAssigneeSearch('');
+                    setProjectSelectedOnly(false);
+                    setProductSelectedOnly(false);
+                    setAssigneeSelectedOnly(false);
+                  }}
+                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Reset all filters
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-stone-200 dark:border-slate-800 bg-stone-50/80 dark:bg-slate-800/50">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-stone-200 dark:border-slate-800 bg-stone-50/80 dark:bg-slate-800/50 shrink-0">
           <div className="text-xs text-slate-600 dark:text-slate-300">
             <span className={`font-extrabold ${matchingTasks.length > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
               {matchingTasks.length}

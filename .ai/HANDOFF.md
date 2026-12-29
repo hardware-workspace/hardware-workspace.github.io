@@ -1,5 +1,12 @@
 # Latest handoff
 
+## 29 December 2026 — Expand Excel export modal filters & quick selection controls
+
+Enhanced `ExcelExportModal` in `src/App.tsx` and `filterTasksForExcelExport` in `src/excelExport.js` (with tests in `src/excelExport.test.js`):
+- Added Excel-style selection controls to each `Project`, `Product`, and `Assignee` column: `All (N)` checkbox row (resets to unfiltered), `Select all` / `Check matches (N)` action (checks visible items matching search), search clear button, `Selected` view toggle (shows only checked items), and `Clear` link.
+- Added task-level filter pills below the columns (each with an `All` button): **Status** (`Backlog`, `In Progress`, `Blocked`, `Done`), **Priority** (`P1–P4`), **Criticality** (`Critical`, `High`, `Medium`, `Low`), **Overdue only**, optional **Dates** range (`From` → `To`), and **Reset all filters**. Pre-populates active page filters when opened from the filter bar.
+- Tightened modal vertical spacing (`max-h-44` checklists, `max-h-[92dvh]`) to fix the bottom row being clipped vertically.
+
 ## 27 December 2026 — Pre-export filter modal for Excel (`.xlsx`) export
 
 Added `ExcelExportModal` in `src/App.tsx` and pure helper `filterTasksForExcelExport` in `src/excelExport.js` (with tests in `src/excelExport.test.js`). Clicking **Export Excel** (filter bar, Gantt **By Assignee** row icon, or Team Workload member card icon) now opens a filter modal pre-populated with active filters, letting users multi-select **Project**, **Product** (cascades from selected projects), and **Assignee** (including `Unassigned`), toggle **Include completed (Done) tasks**, search each column, see the live matching task count, and download the filtered `.xlsx` workbook.

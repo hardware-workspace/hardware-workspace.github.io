@@ -167,4 +167,31 @@ assert.deepEqual(
   ['t4']
 );
 
+const extraTasks = [
+  { id: 'e1', project_id: 'p1', assignee_id: 'u1', status: 'in_progress', priority: 1, criticality: 'critical', start_date: '2026-12-01', due_date: '2026-12-05' },
+  { id: 'e2', project_id: 'p1', assignee_id: 'u1', status: 'done', priority: 2, criticality: 'high', start_date: '2026-12-10', due_date: '2026-12-12' },
+  { id: 'e3', project_id: 'p1', assignee_id: 'u1', status: 'blocked', priority: 3, criticality: 'low', start_date: '2026-12-20', due_date: '2026-12-25' },
+  { id: 'e4', project_id: 'p1', assignee_id: 'u1', status: 'backlog', priority: 4, criticality: 'medium' },
+];
+assert.deepEqual(
+  filterTasksForExcelExport(extraTasks, { projectMap: fProjectMap, productLineMap: fLineMap, statuses: ['in_progress', 'blocked'] }).map((t) => t.id),
+  ['e1', 'e3']
+);
+assert.deepEqual(
+  filterTasksForExcelExport(extraTasks, { projectMap: fProjectMap, productLineMap: fLineMap, priorities: [1, 2] }).map((t) => t.id),
+  ['e1', 'e2']
+);
+assert.deepEqual(
+  filterTasksForExcelExport(extraTasks, { projectMap: fProjectMap, productLineMap: fLineMap, criticalities: ['critical'] }).map((t) => t.id),
+  ['e1']
+);
+assert.deepEqual(
+  filterTasksForExcelExport(extraTasks, { projectMap: fProjectMap, productLineMap: fLineMap, overdueOnly: true, isTaskOverdue: (t) => t.id === 'e3' }).map((t) => t.id),
+  ['e3']
+);
+assert.deepEqual(
+  filterTasksForExcelExport(extraTasks, { projectMap: fProjectMap, productLineMap: fLineMap, dateFrom: '2026-12-08', dateTo: '2026-12-22' }).map((t) => t.id),
+  ['e2', 'e3']
+);
+
 console.log('Excel export data, filename, filter, and OOXML workbook checks passed');

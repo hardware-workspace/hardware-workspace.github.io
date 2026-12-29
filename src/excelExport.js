@@ -246,18 +246,41 @@ export function filterTasksForExcelExport(
     projectIds = [],
     productIds = [],
     assigneeIds = [],
+    statuses = [],
+    priorities = [],
+    criticalities = [],
+    overdueOnly = false,
+    dateFrom = '',
+    dateTo = '',
+    isTaskOverdue = () => false,
     includeDone = true,
   } = {}
 ) {
   const projectSet = new Set(projectIds);
   const productSet = new Set(productIds);
   const assigneeSet = new Set(assigneeIds);
+  const statusSet = new Set(statuses);
+  const prioritySet = new Set(priorities.map(Number));
+  const criticalitySet = new Set(criticalities);
+  const fromIso = toDateOnly(dateFrom);
+  const toIso = toDateOnly(dateTo);
 
   return tasks.filter((task) => {
     const prod = projectMap[task.project_id];
     if (!prod || prod.archived) return false;
     if (productLineMap[prod.product_line_id]?.archived) return false;
     if (!includeDone && task.status === 'done') return false;
+    if (statusSet.size > 0 && !statusSet.has(task.status || 'backlog')) return false;
+    if (prioritySet.size > 0 && !prioritySet.has(Number(task.priority))) return false;
+    if (criticalitySet.size > 0 && !criticalitySet.has(task.criticality || 'medium')) return false;
+    if (overdueOnly && !isTaskOverdue(task)) return false;
+    if (fromIso || toIso) {
+      const start = toDateOnly(task.start_date);
+      const end = toDateOnly(task.due_date) || start;
+      if (!start && !end) return false;
+      if (fromIso && (end || start) < fromIso) return false;
+      if (toIso && (start || end) > toIso) return false;
+    }
     if (projectSet.size > 0 && !projectSet.has(prod.product_line_id)) return false;
     if (productSet.size > 0 && !productSet.has(prod.id)) return false;
     if (assigneeSet.size > 0) {
